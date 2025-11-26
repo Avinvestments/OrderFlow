@@ -40,7 +40,7 @@ export function UploadDialog({ isOpen, setIsOpen }: UploadDialogProps) {
   const firestore = useFirestore();
   const { user } = useAuth();
   
-  const isFirebaseConfigured = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
+  const isFirebaseConfigured = !!process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
 
   const resetState = () => {
     setFile(null);
@@ -104,16 +104,11 @@ export function UploadDialog({ isOpen, setIsOpen }: UploadDialogProps) {
     
     // If firebase is not configured, simulate the upload for UI/UX purposes.
     if (!isFirebaseConfigured || !firestore || !user) {
-      setIsUploading(true);
-      setTimeout(() => {
-        toast({
-          title: 'Simulated Upload Successful',
-          description: `This is a mock upload. Please configure Firebase to enable real uploads.`,
-        });
-        setIsUploading(false);
-        setIsOpen(false);
-        resetState();
-      }, 1500);
+       toast({
+        title: 'Firebase Not Configured',
+        description: `Please configure your .env.local file with your Firebase credentials to enable uploads.`,
+        variant: 'destructive',
+      });
       return;
     }
 
