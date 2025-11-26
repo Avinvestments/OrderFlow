@@ -1,8 +1,7 @@
 'use client';
 
 import { useState, useMemo, useCallback } from 'react';
-import { PlusCircle, Search } from 'lucide-react';
-import { documents as initialDocuments } from '@/lib/data';
+import { PlusCircle, Search, FileText, ClipboardList, Users, Utensils, Building2 } from 'lucide-react';
 import type { Document, DocumentCategory } from '@/lib/types';
 import { DocumentCatalog } from '@/components/document-catalog';
 import { Input } from '@/components/ui/input';
@@ -10,22 +9,40 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useAuth } from '@/hooks/use-auth';
 import { UploadDialog } from '@/components/upload-dialog';
 import { Button } from '@/components/ui/button';
+import { useCollection } from '@/firebase';
+import { collection, orderBy, query } from 'firebase/firestore';
+import { useFirestore } from '@/firebase';
 
 const categories: ['All', ...DocumentCategory[]] = ['All', 'Inventory', 'Customer Order', 'Staff Schedule', 'Menu', 'Internal'];
 
+const categoryIcons = {
+  'Inventory': ClipboardList,
+  'Customer Order': FileText,
+  'Staff Schedule': Users,
+  'Menu': Utensils,
+  'Internal': Building2,
+};
+
 export default function DashboardPage() {
-  const [documents, setDocuments] = useState<Document[]>(initialDocuments);
+  const firestore = useFirestore();
+  const documentsRef = collection(firestore, 'documents');
+  const documentsQuery = query(documentsRef, orderBy('createdAt', 'desc'));
+  const { data: documents, loading } = useCollection<Document>(documentsQuery);
+
   const [searchTerm, setSearchTerm] = useState('');
   const [filterCategory, setFilterCategory] = useState<DocumentCategory | 'All'>('All');
   const [isUploadDialogOpen, setUploadDialogOpen] = useState(false);
   const { user } = useAuth();
-
-  const handleAddDocument = useCallback((newDocument: Document) => {
-    setDocuments(prevDocs => [newDocument, ...prevDocs]);
-  }, []);
+  
+  const documentsWithIcons = useMemo(() => {
+    return documents?.map(doc => ({
+      ...doc,
+      icon: categoryIcons[doc.category] || FileText,
+    })) || [];
+  }, [documents]);
 
   const filteredDocuments = useMemo(() => {
-    return documents
+    return documentsWithIcons
       .filter(doc => {
         if (filterCategory === 'All') return true;
         return doc.category === filterCategory;
@@ -34,10 +51,10 @@ export default function DashboardPage() {
         if (searchTerm === '') return true;
         return (
           doc.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-          doc.description.toLowerCase().includes(searchTerm.toLowerCase())
+          (doc.description && doc.description.toLowerCase().includes(searchTerm.toLowerCase()))
         );
       });
-  }, [documents, searchTerm, filterCategory]);
+  }, [documentsWithIcons, searchTerm, filterCategory]);
 
   return (
     <>
@@ -85,13 +102,12 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        <DocumentCatalog documents={filteredDocuments} />
+        <DocumentCatalog documents={filteredDocuments} loading={loading} />
       </div>
       {user?.role === 'admin' && (
         <UploadDialog
           isOpen={isUploadDialogOpen}
           setIsOpen={setUploadDialogOpen}
-          onUploadComplete={handleAddDocument}
         />
       )}
     </>

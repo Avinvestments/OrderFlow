@@ -15,37 +15,36 @@ import { Label } from './ui/label';
 import { adminUploadReasoning } from '@/ai/flows/admin-upload-reasoning';
 import { useToast } from '@/hooks/use-toast';
 import { Badge } from './ui/badge';
-import { Loader2, FileUp, Sparkles, FileText, ClipboardList, Users, Utensils, Building2 } from 'lucide-react';
+import { Loader2, FileUp, Sparkles } from 'lucide-react';
 import type { Document, DocumentCategory } from '@/lib/types';
+import { useFirestore } from '@/firebase';
+import { addDoc, collection, serverTimestamp } from 'firebase/firestore';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { useAuth } from '@/hooks/use-auth';
 
 interface UploadDialogProps {
   isOpen: boolean;
   setIsOpen: (isOpen: boolean) => void;
-  onUploadComplete: (newDocument: Document) => void;
 }
 
-const categoryIcons = {
-  'Inventory': ClipboardList,
-  'Customer Order': FileText,
-  'Staff Schedule': Users,
-  'Menu': Utensils,
-  'Internal': Building2,
-};
-
-export function UploadDialog({ isOpen, setIsOpen, onUploadComplete }: UploadDialogProps) {
+export function UploadDialog({ isOpen, setIsOpen }: UploadDialogProps) {
   const [file, setFile] = useState<File | null>(null);
   const [fileDataUri, setFileDataUri] = useState<string | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
+  const [isAiLoading, setIsAiLoading] = useState(false);
+  const [isUploading, setIsUploading] = useState(false);
   const [suggestedCategories, setSuggestedCategories] = useState<string[]>([]);
   const [selectedCategory, setSelectedCategory] = useState<DocumentCategory | null>(null);
   const [documentName, setDocumentName] = useState('');
   const [description, setDescription] = useState('');
   const { toast } = useToast();
+  const firestore = useFirestore();
+  const { user } = useAuth();
 
   const resetState = () => {
     setFile(null);
     setFileDataUri(null);
-    setIsLoading(false);
+    setIsAiLoading(false);
+    setIsUploading(false);
     setSuggestedCategories([]);
     setSelectedCategory(null);
     setDocumentName('');
@@ -59,7 +58,7 @@ export function UploadDialog({ isOpen, setIsOpen, onUploadComplete }: UploadDial
     resetState();
     setFile(currentFile);
     setDocumentName(currentFile.name.replace(/\.[^/.]+$/, ''));
-    setIsLoading(true);
+    setIsAiLoading(true);
 
     const reader = new FileReader();
     reader.onloadend = async () => {
@@ -79,14 +78,14 @@ export function UploadDialog({ isOpen, setIsOpen, onUploadComplete }: UploadDial
           variant: 'destructive',
         });
       } finally {
-        setIsLoading(false);
+        setIsAiLoading(false);
       }
     };
     reader.readAsDataURL(currentFile);
   };
 
-  const handleUpload = () => {
-    if (!file || !selectedCategory || !documentName || !description) {
+  const handleUpload = async () => {
+    if (!file || !selectedCategory || !documentName || !description || !firestore || !user) {
       toast({
         title: 'Missing Information',
         description: 'Please fill out all fields and select a category.',
@@ -95,23 +94,44 @@ export function UploadDialog({ isOpen, setIsOpen, onUploadComplete }: UploadDial
       return;
     }
 
-    const newDocument: Document = {
-      id: new Date().toISOString(),
-      name: documentName,
-      category: selectedCategory,
-      description,
-      lastUpdated: new Date().toISOString().split('T')[0],
-      url: '#', // Placeholder URL
-      icon: categoryIcons[selectedCategory] || FileText,
-    };
+    setIsUploading(true);
+    try {
+      // 1. Upload file to Firebase Storage
+      const storage = getStorage();
+      const storageRef = ref(storage, `documents/${user.uid}/${Date.now()}-${file.name}`);
+      const uploadResult = await uploadBytes(storageRef, file);
+      const downloadURL = await getDownloadURL(uploadResult.ref);
 
-    onUploadComplete(newDocument);
-    toast({
-      title: 'Upload Successful',
-      description: `"${documentName}" has been added to the catalog.`,
-    });
-    setIsOpen(false);
-    resetState();
+      // 2. Add document metadata to Firestore
+      const documentsCollection = collection(firestore, 'documents');
+      await addDoc(documentsCollection, {
+        name: documentName,
+        category: selectedCategory,
+        description,
+        url: downloadURL,
+        lastUpdated: new Date().toISOString().split('T')[0],
+        createdAt: serverTimestamp(),
+        uploaderUid: user.uid,
+      });
+
+      toast({
+        title: 'Upload Successful',
+        description: `"${documentName}" has been added to the catalog.`,
+      });
+      
+      setIsOpen(false);
+      resetState();
+
+    } catch (error) {
+      console.error("Upload failed", error);
+      toast({
+        title: 'Upload Failed',
+        description: 'There was an error uploading your document. Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsUploading(false);
+    }
   };
 
   return (
@@ -130,18 +150,18 @@ export function UploadDialog({ isOpen, setIsOpen, onUploadComplete }: UploadDial
           <div className="grid w-full items-center gap-2">
             <Label htmlFor="document-file">Document File</Label>
             <div className="relative">
-                <Input id="document-file" type="file" className="pl-12" onChange={handleFileChange} />
+                <Input id="document-file" type="file" className="pl-12" onChange={handleFileChange} disabled={isAiLoading || isUploading} />
                 <FileUp className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground" />
             </div>
           </div>
           
-          {(isLoading || suggestedCategories.length > 0) && (
+          {(isAiLoading || suggestedCategories.length > 0) && (
             <div>
               <Label className="flex items-center gap-2 mb-2">
                 <Sparkles className="h-5 w-5 text-accent" />
                 AI Suggested Categories
               </Label>
-              {isLoading ? (
+              {isAiLoading ? (
                 <div className="flex items-center space-x-2 text-muted-foreground">
                   <Loader2 className="h-4 w-4 animate-spin" />
                   <span>Analyzing document...</span>
@@ -152,7 +172,7 @@ export function UploadDialog({ isOpen, setIsOpen, onUploadComplete }: UploadDial
                     <Badge
                       key={index}
                       variant={selectedCategory === cat ? 'default' : 'secondary'}
-                      onClick={() => setSelectedCategory(cat as DocumentCategory)}
+                      onClick={() => !isUploading && setSelectedCategory(cat as DocumentCategory)}
                       className="cursor-pointer transition-all hover:scale-105"
                     >
                       {cat}
@@ -171,6 +191,7 @@ export function UploadDialog({ isOpen, setIsOpen, onUploadComplete }: UploadDial
                   id="document-name"
                   value={documentName}
                   onChange={(e) => setDocumentName(e.target.value)}
+                  disabled={isUploading}
                 />
               </div>
               <div className="grid w-full items-center gap-2">
@@ -180,14 +201,18 @@ export function UploadDialog({ isOpen, setIsOpen, onUploadComplete }: UploadDial
                   placeholder="A short description of the document"
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
+                  disabled={isUploading}
                 />
               </div>
             </>
           )}
         </div>
         <DialogFooter>
-          <Button variant="outline" onClick={() => setIsOpen(false)}>Cancel</Button>
-          <Button onClick={handleUpload} disabled={!file || !selectedCategory}>Upload Document</Button>
+          <Button variant="outline" onClick={() => setIsOpen(false)} disabled={isUploading}>Cancel</Button>
+          <Button onClick={handleUpload} disabled={!file || !selectedCategory || isUploading || isAiLoading}>
+            {isUploading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            {isUploading ? 'Uploading...' : 'Upload Document'}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

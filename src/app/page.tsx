@@ -9,7 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { useAuth } from '@/hooks/use-auth';
 
 export default function LoginPage() {
-  const { user, login } = useAuth();
+  const { user, loginAsAdmin, loginAsUser } = useAuth();
   const router = useRouter();
 
   useEffect(() => {
@@ -39,7 +39,7 @@ export default function LoginPage() {
             <Button
               className="w-full"
               size="lg"
-              onClick={() => login('Admin', 'admin')}
+              onClick={loginAsAdmin}
             >
               Log In as Administrator
             </Button>
@@ -47,7 +47,7 @@ export default function LoginPage() {
               className="w-full"
               size="lg"
               variant="secondary"
-              onClick={() => login('User', 'user')}
+              onClick={loginAsUser}
             >
               Log In as Authorized User
             </Button>
