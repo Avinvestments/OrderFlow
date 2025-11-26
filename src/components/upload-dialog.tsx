@@ -39,6 +39,8 @@ export function UploadDialog({ isOpen, setIsOpen }: UploadDialogProps) {
   const { toast } = useToast();
   const firestore = useFirestore();
   const { user } = useAuth();
+  
+  const isFirebaseConfigured = process.env.NEXT_PUBLIC_FIREBASE_API_KEY;
 
   const resetState = () => {
     setFile(null);
@@ -58,6 +60,12 @@ export function UploadDialog({ isOpen, setIsOpen }: UploadDialogProps) {
     resetState();
     setFile(currentFile);
     setDocumentName(currentFile.name.replace(/\.[^/.]+$/, ''));
+    
+    if (!isFirebaseConfigured) {
+      setSuggestedCategories(['Inventory', 'Customer Order', 'Staff Schedule']);
+      return;
+    }
+    
     setIsAiLoading(true);
 
     const reader = new FileReader();
@@ -85,12 +93,27 @@ export function UploadDialog({ isOpen, setIsOpen }: UploadDialogProps) {
   };
 
   const handleUpload = async () => {
-    if (!file || !selectedCategory || !documentName || !description || !firestore || !user) {
+    if (!file || !selectedCategory || !documentName || !description) {
       toast({
         title: 'Missing Information',
         description: 'Please fill out all fields and select a category.',
         variant: 'destructive',
       });
+      return;
+    }
+    
+    // If firebase is not configured, simulate the upload for UI/UX purposes.
+    if (!isFirebaseConfigured || !firestore || !user) {
+      setIsUploading(true);
+      setTimeout(() => {
+        toast({
+          title: 'Simulated Upload Successful',
+          description: `This is a mock upload. Please configure Firebase to enable real uploads.`,
+        });
+        setIsUploading(false);
+        setIsOpen(false);
+        resetState();
+      }, 1500);
       return;
     }
 
